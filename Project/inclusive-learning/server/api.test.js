@@ -1,0 +1,44 @@
+const test=require('node:test'),assert=require('node:assert'),os=require('os'),path=require('path');
+process.env.DB=path.join(os.tmpdir(),'ilp-test-'+Date.now()+'.json');
+const app=require('./index');let base,srv;
+test.before(()=>new Promise(r=>{srv=app.listen(0,()=>{base='http://localhost:'+srv.address().port;r()})}));
+test.after(()=>srv.close());
+const login=async(u,p='demo123')=>{const r=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:u,pass:p})});return r.ok?(await r.json()).token:null};
+const call=(t,p,o={})=>fetch(base+p,{...o,headers:{'Content-Type':'application/json',Authorization:'Bearer '+t}});
+let n=0;const ops=(t,list)=>call(t,'/api/ops',{method:'POST',body:JSON.stringify(list.map(o=>({oid:'t'+(++n),...o})))}).then(r=>r.json());
+
+test('login: valid, wrong password, unknown user',async()=>{assert.ok(await login('teacher'));assert.equal(await login('teacher','x'),null);assert.equal(await login('nobody'),null)});
+test('no token or tampered token is rejected',async()=>{assert.equal((await call('','/api/state')).status,401);const t=await login('teacher');assert.equal((await call(t+'x','/api/state')).status,401)});
+test('teacher can add a score; invalid scores rejected',async()=>{const t=await login('teacher');
+ const r=await ops(t,[{k:'score',id:1,s:'Maths',v:70},{k:'score',id:1,s:'Maths',v:150},{k:'score',id:1,s:'Art',v:50},{k:'score',id:1,s:'Maths',v:'x'}]);
+ assert.ok(r.results[0].ok);assert.ok(r.results.slice(1).every(x=>x.err))});
+test('parent cannot add scores or see other children',async()=>{const t=await login('parent');
+ assert.ok((await ops(t,[{k:'score',id:1,s:'Maths',v:90}])).results[0].err);
+ assert.deepEqual((await (await call(t,'/api/state')).json()).children.map(c=>c.id),[1]);
+ assert.ok((await ops(t,[{k:'obs',id:2,t:'hi'}])).results[0].err)});
+test('mentor and student never receive health records',async()=>{
+ const m=await (await call(await login('mentor'),'/api/state')).json();assert.ok(m.children.every(c=>c.health.length===0));
+ const s=await (await call(await login('student'),'/api/state')).json();assert.equal(s.children.length,0)});
+test('migrant transfer keeps history; student cannot transfer',async()=>{const t=await login('teacher');
+ assert.ok((await ops(t,[{k:'transfer',id:2,school:'New School, Coimbatore'}])).results[0].ok);
+ const c=(await (await call(t,'/api/state')).json()).children.find(x=>x.id===2);
+ assert.equal(c.school,'New School, Coimbatore');assert.ok(c.hist.some(h=>h.school.includes('Sathyamangalam')));
+ assert.ok((await ops(await login('student'),[{k:'transfer',id:2,school:'X'}])).results[0].err)});
+test('anonymous support request hides identity; only staff can read; status trackable',async()=>{
+ const s=await login('student');
+ assert.ok((await ops(s,[{k:'sup',ref:'SUP-ABC123',c:'Bullying',t:'Someone is bothering me',anon:true}])).results[0].ok);
+ assert.deepEqual((await (await call(s,'/api/state')).json()).sup,[]);
+ const staff=await (await call(await login('teacher'),'/api/state')).json();const r=staff.sup.find(x=>x.ref==='SUP-ABC123');
+ assert.ok(r&&r.by===undefined&&r.st==='New');
+ await ops(await login('teacher'),[{k:'supstatus',ref:'SUP-ABC123',st:'In review'}]);
+ assert.equal((await (await call(s,'/api/support/SUP-ABC123')).json()).st,'In review');
+ assert.equal((await call(s,'/api/support/SUP-NOPE00')).status,404)});
+test('support validation: bad category, empty text, bad ref, student cannot change status',async()=>{const s=await login('student');
+ const r=await ops(s,[{k:'sup',ref:'SUP-AAA111',c:'Other',t:'long enough text'},{k:'sup',ref:'SUP-AAA112',c:'Personal',t:'a'},{k:'sup',ref:'bad',c:'Personal',t:'long enough text'},{k:'supstatus',ref:'SUP-ABC123',st:'Resolved'}]);
+ assert.ok(r.results.every(x=>x.err))});
+test('offline sync replay is idempotent (same op twice applies once)',async()=>{const t=await login('teacher');
+ const op={oid:'replay-1',k:'score',id:1,s:'English',v:61};const post=()=>call(t,'/api/ops',{method:'POST',body:JSON.stringify([op])}).then(r=>r.json());
+ const before=(await (await call(t,'/api/state')).json()).children[0].scores.English.length;
+ await post();const r2=await post();assert.ok(r2.results[0].dup);
+ assert.equal((await (await call(t,'/api/state')).json()).children[0].scores.English.length,before+1)});
+test('static app and PWA files are served',async()=>{for(const p of['/','/sw.js','/manifest.json'])assert.equal((await fetch(base+p)).status,200)});

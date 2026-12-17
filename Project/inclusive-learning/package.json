@@ -1,0 +1,1 @@
+{"name":"inclusive-learning","version":"0.1.0","private":true,"description":"Inclusive Learning, Child Development and Educational Support System (STRIVE HACKSPRINT Phase II)","main":"server/index.js","scripts":{"start":"node server/index.js","test":"node --test server/api.test.js"},"dependencies":{"express":"^4.19.2"},"engines":{"node":">=18"}}

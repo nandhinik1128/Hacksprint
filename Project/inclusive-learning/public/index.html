@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Inclusive Learning Platform</title>
+<meta name="claude:search" content="Working prototype of an inclusive learning platform for children, parents, teachers and mentors. Tracks progress, matches mentors, shares free resources, lists community activities, takes anonymous support requests and bridges English and Tamil school messages. Simulated offline mode with sync queue. Blue and teal design. Fictional data.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon.svg"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f9fb;--card:#fff;--ink:#12303a;--mut:#4d6b75;--pri:#0b6e99;--acc:#0f9d8f;--line:#cfe3ea;--warn:#b4491b;--ok:#13795b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1e25;--card:#142a33;--ink:#e6f3f6;--mut:#9ab8c1;--pri:#4cb8e6;--acc:#3fd0c0;--line:#27434e;--warn:#ff9a6b;--ok:#4ad6a6}}
+:root[data-theme=dark]{--bg:#0d1e25;--card:#142a33;--ink:#e6f3f6;--mut:#9ab8c1;--pri:#4cb8e6;--acc:#3fd0c0;--line:#27434e;--warn:#ff9a6b;--ok:#4ad6a6}
+*{box-sizing:border-box}html{font-size:16px}body{margin:0;background:var(--bg);color:var(--ink);font-family:Nunito,system-ui,sans-serif;line-height:1.5}
+header{background:var(--pri);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header h1{font-size:1.1rem;margin:0;flex:1;min-width:200px}
+header select,header button{font:inherit;padding:4px 8px;border-radius:8px;border:0}
+.pill{padding:4px 10px;border-radius:99px;font-weight:700;font-size:.8rem}
+.on{background:#d3f6ee;color:#0b5c4f}.off{background:#ffe0d2;color:#8a3410}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{font:inherit;font-weight:700;border:1px solid var(--line);background:none;color:var(--ink);padding:6px 12px;border-radius:8px;cursor:pointer}
+nav button.act{background:var(--acc);color:#fff;border-color:var(--acc)}
+main{max-width:980px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+h2{margin:.2em 0 .6em;font-size:1.3rem}h3{margin:.2em 0;font-size:1.05rem}
+input,select,textarea{font:inherit;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:100%}
+.btn{font:inherit;font-weight:700;background:var(--pri);color:#fff;border:0;border-radius:8px;padding:7px 12px;cursor:pointer}
+.btn.alt{background:var(--acc)}.btn.ghost{background:none;color:var(--pri);border:1px solid var(--pri)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.mut{color:var(--mut);font-size:.9rem}.tag{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 7px;font-size:.8rem;margin:2px 2px 2px 0}
+.warn{color:var(--warn);font-weight:700}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:5px;text-align:left}
+.tbl{overflow-x:auto}.bar{fill:var(--acc)}.bar.low{fill:var(--warn)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:10px;display:none;z-index:9}
+</style></head><body>
+<header><h1>Inclusive Learning · Child Development &amp; Support</h1>
+<span id="who" class="pill on"></span><button id="lo">Log out</button>
+<label>Text <button id="fm" aria-label="Smaller text">A−</button><button id="fp" aria-label="Larger text">A+</button></label>
+<button id="net" class="pill on" aria-live="polite"></button>
+<button id="bell" aria-label="Notifications">🔔 <span id="nc">0</span></button></header>
+<nav id="nav" aria-label="Main"></nav>
+<div id="login" class="card" style="max-width:380px;margin:40px auto;display:none"><h2>Sign in</h2><p class="mut">Demo accounts (fictional): admin, teacher, parent, mentor, student. Password: demo123</p><div class="row"><input id="lu" placeholder="Username" autocomplete="username" aria-label="Username"><input id="lp" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password"><button class="btn" id="lb">Sign in</button></div></div>
+<main id="main" tabindex="-1"></main><div id="toast" role="status"></div>
+<script>
+const SUBJ=['Maths','Science','English','Tamil'];
+
+let S=null,TOK=localStorage.getItem('ilp_tok'),USER='',PEND=0;
+const save=()=>{try{localStorage.setItem('ilp_state',JSON.stringify(S))}catch(e){}};
+const api=async(p,o={})=>{const r=await fetch(p,{...o,headers:{'Content-Type':'application/json',Authorization:'Bearer '+TOK}});if(r.status==401){logout(true);throw Error('auth')}if(!r.ok)throw Error(r.status);return r.json()};
+const post=items=>api('/api/ops',{method:'POST',body:JSON.stringify(items)});
+const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('ilp',1);r.onupgradeneeded=()=>r.result.createObjectStore('q',{keyPath:'oid'});r.onsuccess=()=>res(r.result);r.onerror=rej});
+const qall=async()=>{const d=await idb();return new Promise(r=>{const q=d.transaction('q').objectStore('q').getAll();q.onsuccess=()=>r(q.result)})};
+const qadd=async o=>{const d=await idb();await new Promise(r=>{const t=d.transaction('q','readwrite');t.objectStore('q').put(o);t.oncomplete=r});PEND=(await qall()).length};
+const qclr=async()=>{const d=await idb();await new Promise(r=>{const t=d.transaction('q','readwrite');t.objectStore('q').clear();t.oncomplete=r})};
+async function loadState(){let d;try{d=await api('/api/state')}catch(e){const c=localStorage.getItem('ilp_state');if(!c||e.message=='auth')throw e;S=JSON.parse(c);S.offline=true;return}
+ const o=S||{};S={...d,saved:o.saved||[],cached:o.cached||[],sessions:o.sessions||[],notes:o.notes||['Welcome to the platform'],offline:false};save()}
+function applyLocal(o){const c=S.children.find(x=>x.id==o.id);
+ if(o.k=='score')c.scores[o.s].push(o.v);
+ if(o.k=='obs')c.notes.push({by:role,t:o.t});
+ if(o.k=='transfer'){c.hist.push({school:c.school,to:new Date().toISOString().slice(0,7)});c.school=o.school}
+ if(o.k=='child'){const sc={};SUBJ.forEach(s=>sc[s]=[]);S.children.push({id:S.children.length+1,name:o.name,grade:6,school:'Govt Middle School, Erode',lang:'Tamil',hist:[],scores:sc,notes:[],health:[],att:[]})}
+ if(o.k=='sup')S.sup.push({ref:o.ref,c:o.c,t:o.t,st:'New',anon:o.anon});
+ if(o.k=='supstatus')S.sup.find(x=>x.ref==o.ref).st=o.st}
+async function op(o){o.oid=Date.now().toString(36)+Math.random().toString(36).slice(2);applyLocal(o);save();
+ if(S.offline){await qadd(o);toast('Saved on this device. Will sync when online')}
+ else{try{const r=await post([o]);if(r.results[0].err){toast(r.results[0].err);await loadState()}}catch(e){if(e.message!='auth'){await qadd(o);toast('Server unreachable. Update queued')}}}draw()}
+async function sync(){const items=await qall();if(!items.length)return;try{const r=await post(items);await qclr();PEND=0;const bad=r.results.filter(x=>x.err).length;toast((items.length-bad)+' update(s) synced'+(bad?', '+bad+' rejected':''));await loadState()}catch(e){toast('Sync failed. Will retry')}}
+function show(v){$('#login').style.display=v?'none':'block';$('#nav').style.display=$('#main').style.display=v?'':'none'}
+function logout(force){if(!force&&PEND)return toast('Sync pending updates before logging out');TOK=null;localStorage.removeItem('ilp_tok');localStorage.removeItem('ilp_state');S=null;show(false)}
+async function boot(){if(!TOK)return show(false);try{await loadState();role=S.role;USER=S.user;PEND=(await qall()).length;if(!ROLES[role].includes(tab))tab='Home';show(true);draw();if(!S.offline)sync().then(draw)}catch(e){show(false)}}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+const ROLES={Admin:['Home','Progress','Mentors','Resources','Activities','Support','Language'],Teacher:['Home','Progress','Mentors','Resources','Activities','Support','Language'],Parent:['Home','Progress','Mentors','Resources','Activities','Language'],Mentor:['Home','Progress','Mentors','Resources'],Student:['Home','Resources','Mentors','Activities','Support']};
+let role='Teacher',tab='Home',ULANG='English',fs=16,sel=1,m=null;
+const $=s=>document.querySelector(s),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=t=>{const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2600)};
+const note=t=>{S.notes.unshift(t);save()};
+function chrome(){$('#who').textContent=USER+' ('+role+')';
+ $('#nav').innerHTML=ROLES[role].map(t=>`<button class="${t==tab?'act':''}" onclick="go('${t}')">${t}</button>`).join('');
+ const n=$('#net');n.className='pill '+(S.offline?'off':'on');n.textContent=(S.offline?'Offline':'Online')+(PEND?` · ${PEND} pending`:' · synced');
+ $('#nc').textContent=S.notes.length;document.documentElement.style.fontSize=fs+'px'}
+window.go=t=>{tab=t;draw()};
+$('#fm').onclick=()=>{fs=Math.max(13,fs-2);chrome()};$('#fp').onclick=()=>{fs=Math.min(24,fs+2);chrome()};
+$('#net').onclick=async()=>{S.offline=!S.offline;if(!S.offline)await sync();else toast('Offline: entries will queue on this device');save();draw()};
+$('#bell').onclick=()=>{go('Home')};
+function draw(){chrome();const f={Home,Progress,Mentors,Resources,Activities,Support,Language}[tab];$('#main').innerHTML=f();save()}
+function Home(){return `<div class="card"><h2>Welcome, ${role}</h2><p class="mut">Role-based demo with fictional data. Switch roles above to see different access. Offline mode is a simulation: toggle it, add entries, then go online to sync.</p></div>
+<div class="grid"><div class="card"><h3>Notifications</h3>${S.notes.slice(0,6).map(n=>`<div>• ${esc(n)}</div>`).join('')}</div>
+<div class="card"><h3>Upcoming</h3>${S.acts.filter(a=>a.reg).map(a=>`<div>${esc(a.t)} · ${a.d}</div>`).join('')||'<span class="mut">No registered activities.</span>'}${S.sessions.map(s=>`<div>Mentor ${esc(s.m)} · ${s.day}</div>`).join('')}</div>
+<div class="card"><h3>Learning alerts</h3>${alerts().join('')||'<span class="mut">None.</span>'}</div></div>`}
+function alerts(){const a=[];S.children.forEach(c=>{SUBJ.forEach(s=>{const v=c.scores[s].slice(-3);if(v.length==3&&v.every(x=>x<50))a.push(`<div class="warn">⚠ ${esc(c.name)}: repeated low scores in ${s}. For teacher review.</div>`)});const miss=c.att.slice(-5).filter(x=>!x).length;if(miss>=3)a.push(`<div class="warn">⚠ ${esc(c.name)}: ${miss} absences in last 5 days. For teacher review.</div>`)});return a}
+function chart(v){return `<svg viewBox="0 0 ${v.length*34+10} 70" width="${v.length*34+10}" height="70" role="img" aria-label="Scores ${v.join(', ')}">${v.map((x,i)=>`<rect class="bar ${x<50?'low':''}" x="${i*34+6}" y="${64-x*.6}" width="26" height="${x*.6}" rx="3"/><text x="${i*34+19}" y="${60-x*.6}" font-size="10" text-anchor="middle" fill="currentColor">${x}</text>`).join('')}</svg>`}
+function Progress(){const kids=role=='Parent'?S.children.filter(c=>c.id==1):S.children;if(!kids.find(c=>c.id==sel))sel=kids[0].id;const c=S.children.find(x=>x.id==sel);const canS=role=='Teacher'||role=='Mentor'||role=='Admin';
+return `<h2>Shared Child Progress Tracker</h2><div class="row"><select id="ksel" aria-label="Child" onchange="sel=+this.value;draw()">${kids.map(k=>`<option value="${k.id}" ${k.id==sel?'selected':''}>${esc(k.name)}</option>`).join('')}</select>${role=='Teacher'||role=='Admin'?'<button class="btn alt" onclick="addChild()">+ New child profile</button>':''}</div>
+<div class="card"><h3>${esc(c.name)} · Grade ${c.grade}</h3><div class="mut">${esc(c.school)} · Home language ${c.lang}</div>
+<h3>Education continuity (migrant record)</h3>${c.hist.map(h=>`<div>↳ ${esc(h.school)} (until ${h.to})</div>`).join('')||'<span class="mut">No previous schools.</span>'}
+${role=='Teacher'||role=='Admin'?`<div class="row"><input id="ns" placeholder="New school name"><button class="btn" onclick="transfer()">Record relocation / transfer</button></div>`:''}
+${c.hist.length?`<div class="mut">Learning gap check: ${gap(c)}</div>`:''}</div>
+<div class="grid">${SUBJ.map(s=>`<div class="card"><h3>${s}</h3>${chart(c.scores[s])}</div>`).join('')}</div>
+<div class="card"><h3>Attendance (last 10 days)</h3>${c.att.map(a=>a?'🟢':'🔴').join(' ')}</div>
+${canS?`<div class="card"><h3>Add score</h3><div class="row"><select id="sb">${SUBJ.map(s=>`<option>${s}</option>`).join('')}</select><input id="sv" type="number" min="0" max="100" placeholder="0-100"><button class="btn" onclick="addScore()">Save</button></div></div>`:''}
+<div class="card"><h3>Observations</h3>${c.notes.map(n=>`<div><b>${n.by}:</b> ${esc(n.t)}</div>`).join('')}<div class="row"><input id="ob" placeholder="Add observation" style="flex:1"><button class="btn" onclick="addObs()">Add</button></div></div>
+${role=='Mentor'||role=='Student'?'':`<div class="card"><h3>Health follow-ups (consent-based, not diagnoses)</h3>${c.health.map(h=>`<div>${esc(h.t)}</div>`).join('')||'<span class="mut">None recorded.</span>'}</div>`}
+${role=='Mentor'?'<p class="mut">Health records are hidden for the Mentor role.</p>':''}`}
+function gap(c){const w=SUBJ.filter(s=>c.scores[s].slice(-2).reduce((a,b)=>a+b,0)/2<50);return w.length?'possible gaps in '+w.join(', ')+'. Suggest remedial support.':'no gaps flagged.'}
+window.addChild=()=>{const n=prompt('Child name (fictional)');if(!n)return;op({k:'child',name:n});note('Profile created: '+n)};
+window.transfer=()=>{const n=$('#ns').value.trim();if(!n)return toast('Enter the new school');op({k:'transfer',id:sel,school:n});note('Child moved to '+n+'; records carried over');toast('Records transferred')};
+window.addScore=()=>{const s=$('#sb').value,v=+$('#sv').value;if(!(v>=0&&v<=100)||$('#sv').value==='')return toast('Score must be 0–100');op({k:'score',id:sel,s,v});note('Progress updated')};
+window.addObs=()=>{const t=$('#ob').value.trim();if(!t)return toast('Write an observation first');op({k:'obs',id:sel,t})};
+function Mentors(){const r=m;return `<h2>Smart Mentor Matching</h2><div class="card"><div class="row"><label>Subject <select id="ms">${SUBJ.map(s=>`<option>${s}</option>`).join('')}</select></label><label>Language <select id="ml"><option>Tamil</option><option>English</option></select></label><label>Day <select id="md">${['Mon','Tue','Wed','Thu','Fri','Sat'].map(s=>`<option>${s}</option>`).join('')}</select></label><label>Style <select id="mt"><option>visual</option><option>stories</option><option>practice</option></select></label><button class="btn" onclick="match()">Find mentors</button></div><div class="mut">Score: subject 40 + language 25 + availability 20 + learning style 15.</div></div>
+${r?r.map(x=>`<div class="card"><h3>${esc(x.m.name)} · ${x.p}% match</h3><div>${x.m.subj.map(s=>`<span class="tag">${s}</span>`).join('')}${x.m.lang.map(s=>`<span class="tag">${s}</span>`).join('')}<span class="tag">${x.m.days.join('/')}</span></div><button class="btn alt" onclick="book(${x.m.id})">Book session on ${$('#md')?.value||''}</button></div>`).join(''):''}
+<div class="card"><h3>Sessions</h3>${S.sessions.map((s,i)=>`<div>${esc(s.m)} · ${s.day} · ${s.st} ${s.st=='Booked'?`<button class="btn ghost" onclick="att(${i},'Attended')">Mark attended</button>`:s.fb?` · Feedback: ${esc(s.fb)}`:`<button class="btn ghost" onclick="fb(${i})">Add feedback</button>`}</div>`).join('')||'<span class="mut">None booked.</span>'}</div>`}
+let q={};window.match=()=>{q={s:$('#ms').value,l:$('#ml').value,d:$('#md').value,t:$('#mt').value};m=S.mentors.map(x=>({m:x,p:(x.subj.includes(q.s)?40:0)+(x.lang.includes(q.l)?25:0)+(x.days.includes(q.d)?20:0)+(x.style==q.t?15:0)})).sort((a,b)=>b.p-a.p);draw();$('#ms').value=q.s;$('#ml').value=q.l;$('#md').value=q.d;$('#mt').value=q.t};
+window.book=id=>{const x=S.mentors.find(a=>a.id==id);S.sessions.push({m:x.name,day:q.d,st:'Booked'});note('Mentor session booked with '+x.name);toast('Session booked');draw()};
+window.att=(i,v)=>{S.sessions[i].st=v;draw()};window.fb=i=>{const t=prompt('Short feedback');if(t){S.sessions[i].fb=t;draw()}};
+let rf={q:'',s:'',g:''};
+function Resources(){const l=S.res.filter(r=>(!rf.s||r.s==rf.s)&&(!rf.g||r.g==rf.g)&&(r.t+r.s).toLowerCase().includes(rf.q.toLowerCase()));
+return `<h2>Free Learning Resource Hub</h2><div class="row"><input id="rq" placeholder="Search" value="${esc(rf.q)}" oninput="rf.q=this.value;drawKeep()"><select onchange="rf.s=this.value;draw()"><option value="">All subjects</option>${SUBJ.map(s=>`<option ${rf.s==s?'selected':''}>${s}</option>`).join('')}</select><select onchange="rf.g=this.value;draw()"><option value="">All classes</option><option ${rf.g==6?'selected':''}>6</option><option ${rf.g==7?'selected':''}>7</option></select>
+${role=='Teacher'||role=='Admin'||role=='Mentor'?'<button class="btn alt" onclick="upload()">+ Upload resource</button>':''}</div>
+<div class="grid">${l.map(r=>`<div class="card"><h3>${esc(r.t)}</h3><span class="tag">${r.s}</span><span class="tag">Class ${r.g}</span><span class="tag">${r.k}</span>${S.cached.includes(r.id)?'<span class="tag">⬇ offline</span>':''}<div class="row"><button class="btn" onclick="openR(${r.id})">Open</button><button class="btn ghost" onclick="cache(${r.id})">Download for offline</button><button class="btn ghost" onclick="star(${r.id})">${S.saved.includes(r.id)?'★ Saved':'☆ Save'}</button></div></div>`).join('')||'<div class="card">No resources match.</div>'}</div>
+<div class="card" id="rv" aria-live="polite"></div>
+<div class="card"><h3>Recommended for ${esc(S.children[0].name)}</h3>${SUBJ.filter(s=>S.children[0].scores[s].slice(-2).reduce((a,b)=>a+b,0)/2<50).map(s=>S.res.filter(r=>r.s==s).map(r=>`<div>→ ${esc(r.t)} (${s}: recent scores low)</div>`).join('')).join('')||'<span class="mut">No gaps to target.</span>'}</div>`}
+window.drawKeep=()=>{const p=$('#rq').selectionStart;draw();const e=$('#rq');e.focus();e.setSelectionRange(p,p)};
+window.openR=id=>{const r=S.res.find(x=>x.id==id);if(S.offline&&!S.cached.includes(id))return toast('Not downloaded. Unavailable offline');if(r.k=='Video'&&S.offline)return toast('Videos need internet');$('#rv').innerHTML=`<h3>${esc(r.t)}</h3><p>${esc(r.b)}</p>`};
+window.cache=id=>{if(S.offline)return toast('Go online to download');if(!S.cached.includes(id))S.cached.push(id);toast('Saved for offline use');draw()};
+window.star=id=>{const i=S.saved.indexOf(id);i<0?S.saved.push(id):S.saved.splice(i,1);draw()};
+window.upload=()=>{const t=prompt('Resource title');if(!t)return;S.res.push({id:S.res.length+1,t,s:'Maths',g:6,k:'Notes',b:'Uploaded by '+role+' (demo content).'});note('New resource: '+t);draw()};
+let af={c:'',l:''};
+function Activities(){const l=S.acts.filter(a=>(!af.c||a.c==af.c)&&(!af.l||a.l==af.l));const opt=(k,arr)=>`<option value="">All</option>`+arr.map(x=>`<option ${af[k]==x?'selected':''}>${x}</option>`).join('');
+return `<h2>Local Activities Calendar</h2><div class="row"><label>Category <select onchange="af.c=this.value;draw()">${opt('c',[...new Set(S.acts.map(a=>a.c))])}</select></label><label>Location <select onchange="af.l=this.value;draw()">${opt('l',[...new Set(S.acts.map(a=>a.l))])}</select></label></div>
+${l.map(a=>`<div class="card"><h3>${esc(a.t)}</h3><span class="tag">${a.c}</span><span class="tag">${a.l}</span><span class="tag">${a.d}</span><div class="row"><button class="btn ${a.reg?'ghost':''}" onclick="reg(${a.id})">${a.reg?'Registered ✓ (cancel)':'Register'}</button></div></div>`).join('')||'<div class="card">No activities match.</div>'}`}
+window.reg=id=>{const a=S.acts.find(x=>x.id==id);a.reg=!a.reg;if(a.reg)note('Reminder set: '+a.t+' on '+a.d);draw()};
+let lastRef='';
+function Support(){const staff=role=='Teacher'||role=='Admin';return `<h2>Student Support Drop Box</h2>
+<div class="card"><div class="row"><label>Category <select id="sc"><option>Academic</option><option>Personal</option><option>Bullying</option><option>Financial</option></select></label><label><input type="checkbox" id="sa" checked> Anonymous</label></div><textarea id="st" rows="3" style="width:100%" placeholder="Tell us what is happening. Do not include names unless you want to."></textarea><div class="row"><button class="btn" onclick="sendSup()">Send confidentially</button></div>${lastRef?`<div class="ok" role="status">Submitted. Your reference: <b>${lastRef}</b>. Keep it to check status.</div>`:''}
+<div class="row"><input id="cr" placeholder="Reference number"><button class="btn ghost" onclick="chk()">Check status</button></div><div class="mut">If you are in danger now, tell a trusted adult or call Childline 1098.</div></div>
+${staff?`<div class="card"><h3>Staff review (confidential)</h3>${S.sup.map((r,i)=>`<div class="row"><b>${r.ref}</b><span class="tag">${r.c}</span><span class="tag">${r.st}</span><span>${esc(r.t)}</span><select onchange="op({k:'supstatus',ref:'${r.ref}',st:this.value})">${['New','In review','Resolved'].map(x=>`<option ${r.st==x?'selected':''}>${x}</option>`).join('')}</select></div>`).join('')||'<span class="mut">No requests.</span>'}</div>`:'<p class="mut">Only Teacher and Admin roles can view submitted requests.</p>'}`}
+window.sendSup=()=>{const t=$('#st').value.trim();if(t.length<5)return toast('Please write a few words');const ref='SUP-'+Math.random().toString(36).slice(2,8).toUpperCase();lastRef=ref;op({k:'sup',ref,c:$('#sc').value,t,anon:$('#sa').checked})};
+window.chk=async()=>{if(S.offline)return toast('Go online to check status');try{const r=await api('/api/support/'+encodeURIComponent($('#cr').value.trim().toUpperCase()));toast('Status: '+r.st)}catch(e){toast('No request with that reference')}};
+function Language(){const ta=ULANG=='Tamil';return `<h2>Parent–School Language Bridge</h2><div class="row"><button class="btn ${ta?'ghost':''}" onclick="ULANG='English';draw()">English</button><button class="btn ${ta?'':'ghost'}" onclick="ULANG='Tamil';draw()">தமிழ்</button></div>
+${S.ann.map(a=>`<div class="card"><div class="mut">School message</div><p>${ta?a.ta:a.en}</p><div class="mut">Simple version</div><p><b>${ta?a.simpleTa:a.simple}</b></p><button class="btn alt" onclick="say(${a.id})">🔊 Read aloud</button></div>`).join('')}
+${role=='Teacher'||role=='Admin'?`<div class="card"><h3>Post announcement</h3><input id="an" style="width:100%" placeholder="Message in English"><button class="btn" onclick="postA()">Post</button><div class="mut">Translation here is a pre-written demo set; a live translation API is not connected.</div></div>`:''}`}
+window.say=id=>{const a=S.ann.find(x=>x.id==id),ta=ULANG=='Tamil';if(!('speechSynthesis' in window))return toast('Speech not supported on this device');const u=new SpeechSynthesisUtterance(ta?a.simpleTa:a.simple);u.lang=ta?'ta-IN':'en-IN';speechSynthesis.cancel();speechSynthesis.speak(u)};
+window.postA=()=>{const t=$('#an').value.trim();if(!t)return toast('Write a message');S.ann.push({id:S.ann.length+1,en:t,ta:'(தமிழ் மொழிபெயர்ப்பு: டெமோ இல்லை) '+t,simple:t,simpleTa:'(டெமோ) '+t});note('New school announcement');draw()};
+$('#lo').onclick=()=>logout();
+$('#lb').onclick=async()=>{try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:$('#lu').value.trim(),pass:$('#lp').value})});if(!r.ok)return toast('Wrong username or password');TOK=(await r.json()).token;localStorage.setItem('ilp_tok',TOK);tab='Home';S=null;boot()}catch(e){toast('Cannot reach the server')}};
+addEventListener('online',()=>{if(S){S.offline=false;sync().then(draw)}});addEventListener('offline',()=>{if(S){S.offline=true;draw()}});
+boot();
+</script></body></html>
